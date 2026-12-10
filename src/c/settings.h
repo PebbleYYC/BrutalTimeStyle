@@ -2,17 +2,22 @@
 #include <pebble.h>
 #include "sidebar_widgets.h"
 
-#define CURRENT_SETTINGS_VERSION 7
+// Bump this whenever the layout of the Settings struct changes.
+// Stored settings with a different version are ignored (defaults are used
+// until the user saves the settings page again).
+#define CURRENT_SETTINGS_VERSION 8
 
 // persistent storage keys
 #define SETTINGS_PERSIST_KEY 100
 #define SETTINGS_VERSION_PERSIST_KEY 4
 
-#define FONT_SETTING_DEFAULT 0
-#define FONT_SETTING_LECO    1
-#define FONT_SETTING_BOLD    2
-#define FONT_SETTING_BOLD_H  3
-#define FONT_SETTING_BOLD_M  4
+#ifdef PBL_PLATFORM_EMERY
+  #define SIDEBAR_WIDGET_COUNT 4
+#else
+  #define SIDEBAR_WIDGET_COUNT 3
+#endif
+// storage always holds 4 slots so the struct is identical on every platform
+#define SIDEBAR_WIDGET_SLOTS 4
 
 typedef enum {
   NO_VIBE = 0,
@@ -20,100 +25,70 @@ typedef enum {
   VIBE_EVERY_HALF_HOUR = 2
 } VibeIntervalType;
 
-// Settings struct -- note, all new settings should ALWAYS be added to the bottom
+typedef enum {
+  LEADING_ZERO_GHOST = 0, // Brutal style: the zero is only drawn as a dithered shadow
+  LEADING_ZERO_SHOW  = 1, // the zero is drawn like any other digit
+  LEADING_ZERO_HIDE  = 2  // no zero at all, not even the shadow
+} LeadingZeroMode;
+
+// "Seconds" setting: SECONDS_ALWAYS updates every second, any positive
+// value means "update every second for this many seconds after a wrist shake"
+#define SECONDS_ALWAYS (-1)
+
 typedef struct {
-  // color settings
+  // colors
   GColor timeColor;
   GColor timeBgColor;
   GColor sidebarColor;
   GColor sidebarTextColor;
 
-  // general settings
+  // clock
+  uint8_t leadingZeroMode;   // LeadingZeroMode
+  uint8_t shadow;            // dither strength of the Brutal digit shadow, 0 = off
+  int16_t secondsMode;       // SECONDS_ALWAYS or shake duration in seconds
+
+  // general
   uint8_t languageId;
-  bool showLeadingZero;
-  uint8_t clockFontId;
-  uint8_t shadow;
 
-  // vibration settings
+  // vibration
   bool btVibe;
-  VibeIntervalType hourlyVibe;
+  uint8_t hourlyVibe;        // VibeIntervalType
 
-  // sidebar settings
-  SidebarWidgetType widgets[3];
+  // sidebar
+  uint8_t widgets[SIDEBAR_WIDGET_SLOTS];
   bool sidebarOnLeft;
   bool useLargeFonts;
   bool activateDisconnectIcon;
-  
-  // weather widget settings
+
+  // weather widgets
   bool useMetric;
 
-  // battery meter widget settings
+  // battery widget
   bool showBatteryPct;
   bool disableAutobattery;
 
-  // alt tz widget settings
+  // alternate time zone widget
   char altclockName[8];
-  int altclockOffset;
+  int8_t altclockOffset;
 
-  // health widget Settings
+  // health widgets
   bool healthUseDistance;
   bool healthUseRestfulSleep;
   char decimalSeparator;
 } Settings;
 
-// Dynamic settings (calculated at runtime based on currently-selected widgets)
+// Values derived from the settings above (recomputed on every change)
 typedef struct {
-  bool disableWeather;
-  bool updateScreenEverySecond;
+  bool weatherEnabled;          // a weather widget is on the sidebar
+  bool secondsWidgetEnabled;    // the seconds widget is on the sidebar
   bool enableAutoBatteryWidget;
   bool enableBeats;
   bool enableAltTimeZone;
-  
+  bool showLeadingZero;         // convenience: leadingZeroMode == LEADING_ZERO_SHOW
+
   GColor iconFillColor;
   GColor iconStrokeColor;
 } DynamicSettings;
-
-// Legacy packed settings struct
-// this is now deprecated, and will be removed in the next version
-typedef struct {
-  GColor timeColor;
-  GColor timeBgColor;
-  GColor sidebarColor;
-  GColor sidebarTextColor;
-
-  // general settings
-  uint8_t languageId;
-  uint8_t showLeadingZero:1;
-  uint8_t clockFontId:7;
-
-  // vibration settings
-  uint8_t btVibe:1;
-  int8_t hourlyVibe:7;
-
-  // sidebar settings
-  uint8_t widgets[3];
-  uint8_t sidebarOnLeft:1;
-  uint8_t useLargeFonts:1;
-
-  // weather widget settings
-  uint8_t useMetric:1;
-
-  // battery meter widget settings
-  uint8_t showBatteryPct:1;
-  uint8_t disableAutobattery:1;
-
-  // health widget Settings
-  uint8_t healthUseDistance:1;
-  uint8_t healthUseRestfulSleep:1;
-  char decimalSeparator;
-
-  // alt tz widget settings
-  char altclockName[8];
-  int8_t altclockOffset;
-
-  // bluetooth disconnection icon
-  int8_t activateDisconnectIcon:1;
-} LegacyStoredSettings;
 
 extern Settings settings;
 extern DynamicSettings dynamicSettings;

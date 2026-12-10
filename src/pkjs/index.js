@@ -1,39 +1,75 @@
 var Clay = require('pebble-clay');
-var clayConfig = require('./config.json');
-var clay = new Clay(clayConfig);
-
+var clayConfig = require('./config');
+var messageKeys = require('message_keys');
 var weather = require('./weather');
 
-var CONFIG_VERSION = 9;
-// var BASE_CONFIG_URL = 'http://localhost:4000/';
-var BASE_CONFIG_URL = 'http://freakified.github.io/TimeStylePebble/';
+// We handle the settings page ourselves so the weather location can be
+// resolved on the phone instead of being sent to the watch.
+var clay = new Clay(clayConfig, null, { autoHandleEvents: false });
 
-// Listen for when the watchface is opened
-Pebble.addEventListener('ready',
-  function(e) {
-    console.log('JS component is now READY');
+// widget ids that need weather data (see SidebarWidgetType in sidebar_widgets.h)
+var WEATHER_WIDGETS = ['7', '8', '13'];
 
-    // if it has never been started, set the weather to enabled
-    if(window.localStorage.getItem('disable_weather') === null) {
-      window.localStorage.setItem('disable_weather', 'no');
+function readClaySettings() {
+  try {
+    return JSON.parse(localStorage.getItem('clay-settings')) || {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function weatherWidgetSelected(s) {
+  var keys = ['SettingWidget0ID', 'SettingWidget1ID', 'SettingWidget2ID', 'SettingWidget3ID'];
+  for (var i = 0; i < keys.length; i++) {
+    if (WEATHER_WIDGETS.indexOf(String(s[keys[i]])) !== -1) {
+      return true;
     }
+  }
+  return false;
+}
 
-    console.log('the wdisabled value is: "' + window.localStorage.getItem('disable_weather') + '"');
-    // if applicable, get the weather data
-    if(window.localStorage.getItem('disable_weather') != 'yes') {
+Pebble.addEventListener('showConfiguration', function() {
+  Pebble.openURL(clay.generateUrl());
+});
+
+Pebble.addEventListener('webviewclosed', function(e) {
+  if (!e || !e.response) {
+    return;
+  }
+
+  // converts the page's values into an AppMessage and stores them in 'clay-settings'
+  var dict;
+  try {
+    dict = clay.getSettings(e.response);
+  } catch (err) {
+    console.log('Settings page closed without saving');
+    return;
+  }
+  delete dict[messageKeys.SettingWeatherLoc];
+
+  var s = readClaySettings();
+  localStorage.setItem('disable_weather', weatherWidgetSelected(s) ? 'no' : 'yes');
+
+  Pebble.sendAppMessage(dict, function() {
+    console.log('Settings sent to watch');
+    weather.setLocation(s.SettingWeatherLoc, function() {
       weather.updateWeather();
-    }
-  }
-);
+    });
+  }, function(err) {
+    console.log('Failed to send settings: ' + JSON.stringify(err));
+  });
+});
 
-// Listen for incoming messages
-// when one is received, we simply assume that it is a request for new weather data
-Pebble.addEventListener('appmessage',
-  function(msg) {
-    console.log('Recieved message: ' + JSON.stringify(msg.payload));
-
-    // in the case of recieving this, we assume the watch does, in fact, need weather data
-    window.localStorage.setItem('disable_weather', 'no');
-    weather.updateWeather();
+Pebble.addEventListener('ready', function() {
+  console.log('PebbleKit JS ready');
+  if (localStorage.getItem('disable_weather') === null) {
+    localStorage.setItem('disable_weather', weatherWidgetSelected(readClaySettings()) ? 'no' : 'yes');
   }
-);
+  weather.updateWeather();
+});
+
+// The watch only messages us to ask for fresh weather.
+Pebble.addEventListener('appmessage', function() {
+  localStorage.setItem('disable_weather', 'no');
+  weather.updateWeather();
+});

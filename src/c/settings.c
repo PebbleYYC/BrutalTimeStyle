@@ -13,133 +13,101 @@ void Settings_deinit() {
   Settings_saveToStorage();
 }
 
-void Settings_loadFromStorage() {
-  APP_LOG(APP_LOG_LEVEL_INFO, "Loading settings from storage.");
-  // Set defaults
-  settings.timeBgColor = GColorBlack;
-  settings.sidebarTextColor = GColorBlack;
+// These defaults must match the defaultValue entries in src/pkjs/config.json,
+// so the watch looks the same before and after the settings page is first saved.
+static void set_defaults() {
+  memset(&settings, 0, sizeof(settings));
 
-#ifdef PBL_COLOR
-  settings.timeColor = GColorOrange;
-  settings.sidebarColor = GColorOrange;
-#else
-  settings.timeColor = GColorWhite;
-  settings.sidebarColor = GColorWhite;
-#endif
+  settings.timeColor = GColorBlack;
+  settings.timeBgColor = GColorWhite;
+  settings.sidebarColor = GColorBlack;
+  settings.sidebarTextColor = GColorWhite;
 
-  settings.widgets[0] = WEATHER_CURRENT;
-  settings.widgets[1] = EMPTY;
-  settings.widgets[2] = DATE;
+  settings.leadingZeroMode = LEADING_ZERO_GHOST;
+  settings.shadow = 16;
+  settings.secondsMode = SECONDS_ALWAYS;
 
+  settings.languageId = 0;
+
+  settings.btVibe = false;
+  settings.hourlyVibe = NO_VIBE;
+
+  settings.widgets[0] = DATE;
+  settings.widgets[1] = WEATHER_CURRENT;
+  settings.widgets[2] = STEP_COUNTER;
+  settings.widgets[3] = EMPTY;
+  settings.sidebarOnLeft = false;
+  settings.useLargeFonts = false;
   settings.activateDisconnectIcon = true;
+
+  settings.useMetric = false;
+
+  settings.showBatteryPct = true;
+  settings.disableAutobattery = false;
+
   strncpy(settings.altclockName, "ALT", sizeof(settings.altclockName));
   settings.altclockOffset = 0;
+
+  settings.healthUseDistance = false;
+  settings.healthUseRestfulSleep = false;
   settings.decimalSeparator = '.';
-  settings.showBatteryPct = true;
-  settings.sidebarOnLeft = false;
+}
 
-  // to correct settings migration bug (settings key v6), we must do another migration (nooooooooooo)
-  if (persist_exists(SETTINGS_PERSIST_KEY)) {
-    int version = 0;
+void Settings_loadFromStorage() {
+  set_defaults();
 
-    if (persist_exists(SETTINGS_VERSION_PERSIST_KEY)) {
-      version = persist_read_int(SETTINGS_VERSION_PERSIST_KEY);
-
-      if (version < CURRENT_SETTINGS_VERSION) {
-        LegacyStoredSettings s;
-        persist_read_data(SETTINGS_PERSIST_KEY, &s, sizeof(s));
-        
-        // Do a field-by-field copy to migrate settings.
-        settings.timeColor = s.timeColor;
-        settings.timeBgColor = s.timeBgColor;
-        settings.sidebarColor = s.sidebarColor;
-        settings.sidebarTextColor = s.sidebarTextColor;
-        settings.languageId = s.languageId;
-        settings.showLeadingZero = s.showLeadingZero;
-        settings.clockFontId = s.clockFontId;
-        settings.btVibe = s.btVibe;
-        settings.hourlyVibe = s.hourlyVibe;
-        settings.widgets[0] = s.widgets[0];
-        settings.widgets[1] = s.widgets[1];
-        settings.widgets[2] = s.widgets[2];
-        settings.sidebarOnLeft = s.sidebarOnLeft;
-        settings.useLargeFonts = s.useLargeFonts;
-        settings.useMetric = s.useMetric;
-        settings.showBatteryPct = s.showBatteryPct;
-        settings.disableAutobattery = s.disableAutobattery;
-        strncpy(settings.altclockName, s.altclockName, sizeof(settings.altclockName));
-        settings.altclockOffset = s.altclockOffset;
-        settings.healthUseDistance = s.healthUseDistance;
-        settings.healthUseRestfulSleep = s.healthUseRestfulSleep;
-        settings.decimalSeparator = s.decimalSeparator;
-        settings.activateDisconnectIcon = s.activateDisconnectIcon;
-        // shadow setting is new, default to 0
-        settings.shadow = 0;
-
-        // re-save in new v7 format
-        Settings_saveToStorage();
-      } else {
-        // v7 settings: load directly via single persist read
-        persist_read_data(SETTINGS_PERSIST_KEY, &settings, sizeof(settings));
-        settings.altclockName[sizeof(settings.altclockName)-1] = '\0';
-      }
-    }
+  if (persist_exists(SETTINGS_PERSIST_KEY) &&
+      persist_exists(SETTINGS_VERSION_PERSIST_KEY) &&
+      persist_read_int(SETTINGS_VERSION_PERSIST_KEY) == CURRENT_SETTINGS_VERSION) {
+    persist_read_data(SETTINGS_PERSIST_KEY, &settings, sizeof(settings));
+    settings.altclockName[sizeof(settings.altclockName) - 1] = '\0';
   }
 
   Settings_updateDynamicSettings();
 }
 
 void Settings_saveToStorage() {
-  APP_LOG(APP_LOG_LEVEL_INFO, "Saving settings to storage.");
-  Settings_updateDynamicSettings();
+  _Static_assert(sizeof(Settings) <= PERSIST_DATA_MAX_LENGTH, "settings struct is too large");
 
-  // We're limited to 256 bytes, so make sure that settings fits
-  _Static_assert(sizeof(Settings) <= PERSIST_DATA_MAX_LENGTH, "Warning: settings struct is too large!");
-  // APP_LOG(APP_LOG_LEVEL_DEBUG, "Current settings size %d", sizeof(settings));
-
-  // Write the data
   persist_write_data(SETTINGS_PERSIST_KEY, &settings, sizeof(settings));
   persist_write_int(SETTINGS_VERSION_PERSIST_KEY, CURRENT_SETTINGS_VERSION);
 }
 
 void Settings_updateDynamicSettings() {
-  dynamicSettings.disableWeather = false;
-  dynamicSettings.updateScreenEverySecond = false;
+  dynamicSettings.weatherEnabled = false;
+  dynamicSettings.secondsWidgetEnabled = false;
   dynamicSettings.enableAutoBatteryWidget = true;
   dynamicSettings.enableBeats = false;
   dynamicSettings.enableAltTimeZone = false;
+  dynamicSettings.showLeadingZero = (settings.leadingZeroMode == LEADING_ZERO_SHOW);
 
-  for(int i = 0; i < 3; i++) {
-    // if there are any weather widgets, enable weather checking
-    if(settings.widgets[i] == WEATHER_CURRENT ||
-       settings.widgets[i] == WEATHER_FORECAST_TODAY ||
-       settings.widgets[i] == WEATHER_UV_INDEX) {
-      dynamicSettings.disableWeather = false;
-    }
-
-    // if any widget is "seconds", we'll need to update the sidebar every second
-    if(settings.widgets[i] == SECONDS) {
-      dynamicSettings.updateScreenEverySecond = true;
-    }
-
-    // if any widget is "battery", disable the automatic battery indication
-    if(settings.widgets[i] == BATTERY_METER) {
-      dynamicSettings.enableAutoBatteryWidget = false;
-    }
-
-    // if any widget is "beats", enable the beats calculation
-    if(settings.widgets[i] == BEATS) {
-      dynamicSettings.enableBeats = true;
-    }
-
-    // if any widget is "alt_time_zone", enable the alternative time calculation
-    if(settings.widgets[i] == ALT_TIME_ZONE) {
-      dynamicSettings.enableAltTimeZone = true;
+  for (int i = 0; i < SIDEBAR_WIDGET_COUNT; i++) {
+    switch (settings.widgets[i]) {
+      case WEATHER_CURRENT:
+      case WEATHER_FORECAST_TODAY:
+      case WEATHER_UV_INDEX:
+        dynamicSettings.weatherEnabled = true;
+        break;
+      case SECONDS:
+        dynamicSettings.secondsWidgetEnabled = true;
+        break;
+      case BATTERY_METER:
+        // a permanent battery widget makes the automatic one redundant
+        dynamicSettings.enableAutoBatteryWidget = false;
+        break;
+      case BEATS:
+        dynamicSettings.enableBeats = true;
+        break;
+      case ALT_TIME_ZONE:
+        dynamicSettings.enableAltTimeZone = true;
+        break;
+      default:
+        break;
     }
   }
 
   // if the sidebar is black, use inverted colors for icons
-  if(gcolor_equal(settings.sidebarColor, GColorBlack)) {
+  if (gcolor_equal(settings.sidebarColor, GColorBlack)) {
     dynamicSettings.iconFillColor = GColorBlack;
     dynamicSettings.iconStrokeColor = settings.sidebarTextColor;
   } else {
