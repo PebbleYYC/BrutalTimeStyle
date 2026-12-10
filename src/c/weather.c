@@ -80,10 +80,6 @@ void Weather_setForecastCondition(int conditionCode) {
   Weather_weatherInfo.forecastIconResourceID = forecastWeatherIcon;
 }
 
-static void request_weather_callback(void *data) {
-  messaging_requestNewWeatherData();
-}
-
 void Weather_init() {
   // initialize weather with default values
   Weather_weatherInfo.currentTemp = INT32_MIN;
@@ -99,11 +95,6 @@ void Weather_init() {
     memcpy(&Weather_weatherInfo, &storedWeather, sizeof(storedWeather));
   }
 
-  // is the weather data stale?
-  if (time(NULL) - Weather_weatherInfo.last_updated > 30 * 60) {
-    app_timer_register(5000, request_weather_callback, NULL);
-  }
-  
   // load icon if needed
   #ifndef PBL_PLATFORM_APLITE
   if (Weather_weatherInfo.currentIconResourceID > 0) {

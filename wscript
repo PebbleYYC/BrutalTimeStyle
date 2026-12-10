@@ -54,4 +54,4 @@ def build(ctx):
                    js=ctx.path.ant_glob(['src/pkjs/**/*.js',
                                          'src/pkjs/**/*.json',
                                          'src/common/**/*.js']),
-                   js_entry_file='src/pkjs/indexbrutal.js')
+                   js_entry_file='src/pkjs/index.js')

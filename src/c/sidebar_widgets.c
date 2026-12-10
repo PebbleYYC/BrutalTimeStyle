@@ -8,6 +8,7 @@
 
 bool SidebarWidgets_useCompactMode = false;
 int SidebarWidgets_xOffset;
+bool SidebarWidgets_secondsLive = false;
 
 // sidebar icons
 GDrawCommandImage* dateImage;
@@ -235,7 +236,7 @@ void SidebarWidgets_updateTime(struct tm* timeInfo) {
       }
     }
 
-    if(settings.showLeadingZero && hour < 10) {
+    if(dynamicSettings.showLeadingZero && hour < 10) {
       snprintf(altClock, sizeof(altClock), "0%i%c", hour, am_pm);
     } else {
       snprintf(altClock, sizeof(altClock), "%i%c", hour, am_pm);
@@ -445,10 +446,15 @@ void DateWidget_draw(GContext* ctx, int yPosition) {
   if(!SidebarWidgets_useCompactMode) {
     yOffset = settings.useLargeFonts ? 48 : 47;
 
+    GRect monthRect = GRect(-5 + SidebarWidgets_xOffset, yPosition + yOffset, 40, 20);
+    if(currentMonth[0] == 'M' && currentMonth[1] == 'A' && currentMonth[2] == 'Y' && currentMonth[3] == '\0') {
+      monthRect.origin.x += 1;
+    }
+
     graphics_draw_text(ctx,
                        currentMonth,
                        currentSidebarFont,
-                       GRect(-5 + SidebarWidgets_xOffset, yPosition + yOffset, 40, 20),
+                       monthRect,
                        GTextOverflowModeFill,
                        GTextAlignmentCenter,
                        NULL);
@@ -583,7 +589,7 @@ void Seconds_draw(GContext* ctx, int yPosition) {
   graphics_context_set_text_color(ctx, settings.sidebarTextColor);
 
   graphics_draw_text(ctx,
-                     currentSecondsNum,
+                     SidebarWidgets_secondsLive ? currentSecondsNum : ":--",
                      lgSidebarFont,
                      GRect(0 + SidebarWidgets_xOffset, yPosition - 10, 30, 20),
                      GTextOverflowModeFill,
@@ -720,7 +726,7 @@ int UVIndex_getHeight() {
 void UVIndex_draw(GContext* ctx, int yPosition) {
   graphics_context_set_text_color(ctx, settings.sidebarTextColor);
 
-  char uvString[5];
+  char uvString[12];
   
   if (Weather_weatherInfo.currentUVIndex != INT32_MIN) {
     snprintf(uvString, sizeof(uvString), "%d", (int)Weather_weatherInfo.currentUVIndex);
@@ -770,7 +776,7 @@ void StepCounter_draw(GContext* ctx, int yPosition) {
     gdraw_command_image_draw(ctx, stepsImage, GPoint(3 + SidebarWidgets_xOffset, yPosition - 7));
   }
 
-  char steps_text[8];
+  char steps_text[16];
   bool use_small_font = false;
 
   if(settings.healthUseDistance) {
@@ -871,7 +877,7 @@ void SleepTimer_draw(GContext* ctx, int yPosition) {
   // find minutes remainder
   sleep_minutes %= 60;
 
-  char sleep_text[4];
+  char sleep_text[12];
 
   snprintf(sleep_text, sizeof(sleep_text), "%ih", sleep_hours);
 

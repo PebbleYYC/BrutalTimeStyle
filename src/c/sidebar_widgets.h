@@ -15,6 +15,12 @@ extern bool SidebarWidgets_useCompactMode;
 extern int SidebarWidgets_xOffset;
 
 /*
+ * True while the seconds widget should show live seconds (always, or for a
+ * while after a wrist shake, depending on settings)
+ */
+extern bool SidebarWidgets_secondsLive;
+
+/*
  * The different types of sidebar widgets:
  * we'll give them numbers so that we can index them in settings
  */

@@ -1,106 +1,70 @@
-var weatherCommon = require('./weather');
+/* Open-Meteo weather provider (no API key needed). Temperatures are sent to
+   the watch in Celsius; the watch converts to Fahrenheit if asked to. */
 
-module.exports.getWeatherFromCoords = getWeatherFromCoords;
+// icon codes, must match WeatherCondition in src/c/weather.h
+var ICONS = {
+  CLEAR_DAY           : 0,
+  CLEAR_NIGHT         : 1,
+  CLOUDY_DAY          : 2,
+  HEAVY_RAIN          : 3,
+  HEAVY_SNOW          : 4,
+  LIGHT_RAIN          : 5,
+  LIGHT_SNOW          : 6,
+  PARTLY_CLOUDY_NIGHT : 7,
+  PARTLY_CLOUDY       : 8,
+  RAINING_AND_SNOWING : 9,
+  THUNDERSTORM        : 10,
+  WEATHER_GENERIC     : 11
+};
 
-function getWeatherFromCoords(pos) {
-  console.log('getting that weather');
-  var lat = pos.coords.latitude;
-  var lon = pos.coords.longitude;
-
-  // Request specific current weather values instead of a huge hourly forecast
-  var url = 'https://api.open-meteo.com/v1/forecast?latitude=' +
-    lat + '&longitude=' + lon +
-    '&current=temperature_2m,weathercode,is_day,uv_index' +
-    '&daily=temperature_2m_max,temperature_2m_min,weathercode' +
-    '&timezone=auto';
-
-  console.log(url);
-
-  getAndSendWeather(url);
-}
-
-function getAndSendWeather(url) {
-  weatherCommon.xhrRequest(url, 'GET', function(responseText) {
-    var json = JSON.parse(responseText);
-
-    // Handle current weather
-    var temperature = Math.round(json.current.temperature_2m);
-    var conditionCode = json.current.weathercode;
-    var isNight = json.current.is_day !== 1;
-    var uvIndex = Math.round(json.current.uv_index);
-
-    console.log('Current temperature is ' + temperature);
-    console.log('Current condition code is ' + conditionCode);
-
-    var iconToLoad = getIconForWeatherCode(conditionCode, isNight);
-
-    // Handle forecast
-    var forecastHigh = Math.round(json.daily.temperature_2m_max[0]);
-    var forecastLow = Math.round(json.daily.temperature_2m_min[0]);
-    var forecastCode = json.daily.weathercode[0];
-
-    console.log('Forecast high/low: ' + forecastHigh + '/' + forecastLow);
-    console.log('Forecast condition code: ' + forecastCode);
-    console.log('UV Index: ' + uvIndex);
-    console.log('Is Night ' + isNight);
-
-    var forecastIcon = getIconForWeatherCode(forecastCode);
-
-    var dictionary = {
-      'WeatherTemperature': temperature,
-      'WeatherCondition': iconToLoad,
-      'WeatherForecastHighTemp': forecastHigh,
-      'WeatherForecastLowTemp': forecastLow,
-      'WeatherForecastCondition': forecastIcon,
-      'WeatherUVIndex': uvIndex
-    };
-
-    console.log(JSON.stringify(dictionary));
-
-    weatherCommon.sendWeatherToPebble(dictionary);
-  });
-}
-
-function getIconForWeatherCode(code, isNight) {
+function iconFor(code, isNight) {
   switch (code) {
     case 0:
-        return isNight ? weatherCommon.icons.CLEAR_NIGHT : weatherCommon.icons.CLEAR_DAY;
-    case 1:
-    case 2:
-        return isNight ? weatherCommon.icons.PARTLY_CLOUDY_NIGHT : weatherCommon.icons.PARTLY_CLOUDY;
-    case 3:
-    case 45:
-    case 48:
-        return weatherCommon.icons.CLOUDY_DAY;
-    case 51:
-    case 53:
-    case 55:
-    case 61:
-    case 80:
-        return weatherCommon.icons.LIGHT_RAIN;
-    case 63:
-    case 65:
-    case 81:
-    case 82:
-        return weatherCommon.icons.HEAVY_RAIN;
-    case 56:
-    case 57:
-    case 66:
-    case 67:
-        return weatherCommon.icons.RAINING_AND_SNOWING;
-    case 71:
-    case 77:
-    case 85:
-        return weatherCommon.icons.LIGHT_SNOW;
-    case 73:
-    case 75:
-    case 86:
-        return weatherCommon.icons.HEAVY_SNOW;
-    case 95:
-    case 96:
-    case 99:
-        return weatherCommon.icons.THUNDERSTORM;
+      return isNight ? ICONS.CLEAR_NIGHT : ICONS.CLEAR_DAY;
+    case 1: case 2:
+      return isNight ? ICONS.PARTLY_CLOUDY_NIGHT : ICONS.PARTLY_CLOUDY;
+    case 3: case 45: case 48:
+      return ICONS.CLOUDY_DAY;
+    case 51: case 53: case 55: case 61: case 80:
+      return ICONS.LIGHT_RAIN;
+    case 63: case 65: case 81: case 82:
+      return ICONS.HEAVY_RAIN;
+    case 56: case 57: case 66: case 67:
+      return ICONS.RAINING_AND_SNOWING;
+    case 71: case 77: case 85:
+      return ICONS.LIGHT_SNOW;
+    case 73: case 75: case 86:
+      return ICONS.HEAVY_SNOW;
+    case 95: case 96: case 99:
+      return ICONS.THUNDERSTORM;
     default:
-        return weatherCommon.icons.WEATHER_GENERIC;
+      return ICONS.WEATHER_GENERIC;
   }
 }
+
+module.exports.getWeather = function(xhrRequest, lat, lon, onSuccess, onError) {
+  var url = 'https://api.open-meteo.com/v1/forecast' +
+    '?latitude=' + lat + '&longitude=' + lon +
+    '&current=temperature_2m,weathercode,is_day,uv_index' +
+    '&daily=temperature_2m_max,temperature_2m_min,weathercode' +
+    '&forecast_days=1&timezone=auto';
+
+  xhrRequest(url, function(responseText) {
+    var json;
+    try {
+      json = JSON.parse(responseText);
+    } catch (e) {
+      onError('bad response');
+      return;
+    }
+
+    onSuccess({
+      'WeatherTemperature':       Math.round(json.current.temperature_2m),
+      'WeatherCondition':         iconFor(json.current.weathercode, json.current.is_day !== 1),
+      'WeatherUVIndex':           Math.round(json.current.uv_index || 0),
+      'WeatherForecastHighTemp':  Math.round(json.daily.temperature_2m_max[0]),
+      'WeatherForecastLowTemp':   Math.round(json.daily.temperature_2m_min[0]),
+      'WeatherForecastCondition': iconFor(json.daily.weathercode[0], false)
+    });
+  }, onError);
+};

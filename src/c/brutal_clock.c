@@ -23,7 +23,7 @@
 #define GLYPH_DEFAULT_WIDTH (12)
 
 #define BMPW 64
-#define BMP_HEIGHT 96 // Based on max Y-coordinate (88+5) in fonts array. Actual glyphs bitmap height.
+#define BMP_HEIGHT 93 // height of resources/images/glyphs.png
 #define BUFW IF_EMERY_ELSE(88, 64)
 #define BIGH IF_EMERY_ELSE(98, 70) /* Max scaled glyph height: 14px * 7 (Emery) or 5 */
 #define BIGW (GLYPH_DEFAULT_WIDTH * SCALE_X) // Keep BIGW consistent with GLYPH_DEFAULT_WIDTH and SCALE_X
@@ -38,7 +38,6 @@ enum direction { UP, RIGHT, DOWN, LEFT, HORIZONTAL };
 // --- Static Variable Declarations ---
 static GColor config_bg;
 static GColor config_fg;
-static uint8_t opacity;
 
 static int s_hours_scale_x;
 static int s_hours_scale_y;
@@ -50,8 +49,6 @@ static int s_bigw; // Calculated in update_big_digit_size
 static int16_t s_unobstructed_offset;
 static int16_t s_prev_unobstructed_height = 0;
 
-static PropertyAnimation *s_hours_pos_anim;
-static PropertyAnimation *s_minutes_pos_anim;
 static Animation *s_hours_scale_anim;
 
 typedef struct {
@@ -375,12 +372,30 @@ scale_glyph(GRect glyph, uint8_t **pixels)
 }
 #endif
 
+// Size a glyph will have once drawn, without rendering it
+static GSize
+glyph_size(enum font font, char c)
+{
+	GRect glyph;
+
+	if ((unsigned char)c >= 128 || (unsigned char)c < ' ')
+		c = ' ';
+
+	glyph = fonts[font][(int)c];
+	if (!glyph.size.w)
+		glyph = fonts[font][' '];
+
+	if (font == BIG)
+		return GSize(glyph.size.w * s_scale_x, glyph.size.h * s_scale_y);
+	return glyph.size;
+}
+
 static GRect
 get_glyph(enum font font, char c, uint8_t **pixels)
 {
 	GRect glyph;
 
-	if (c > 128 || c < ' ')
+	if ((unsigned char)c >= 128 || (unsigned char)c < ' ')
 		c = ' ';
 
 #ifdef PBL_PLATFORM_APLITE
@@ -430,7 +445,7 @@ print_font(GContext *ctx, GRect rect,
 
 	len = strlen(str);
 
-	if (len == 0)
+	if (len == 0 || dither == 0)
 		return;
 
 #ifndef PBL_RECT
@@ -445,10 +460,8 @@ print_font(GContext *ctx, GRect rect,
 	case HORIZONTAL:
 		offset = rect.size.w;
 		offset -= (len-1) * spacing;
-		for (i=0; i<len; i++) {
-			glyph = get_glyph(font, str[i], &pixels);
-			offset -= glyph.size.w;
-		}
+		for (i=0; i<len; i++)
+			offset -= glyph_size(font, str[i]).w;
 
 		if (direction == HORIZONTAL)
 			offset /= 2;
@@ -459,10 +472,8 @@ print_font(GContext *ctx, GRect rect,
 	case UP:
 		offset = rect.size.h;
 		offset -= (len-1) * spacing;
-		for (i=0; i<len; i++) {
-			glyph = get_glyph(font, str[i], &pixels);
-			offset -= glyph.size.h;
-		}
+		for (i=0; i<len; i++)
+			offset -= glyph_size(font, str[i]).h;
 		rect.origin.y += offset;
 		rect.size.h -= offset;
 		break;
@@ -538,25 +549,18 @@ Hours(Layer *_layer, GContext *ctx)
 	strftime(buf, sizeof buf, clock_is_24h_style() ? "%H" : "%I", tm);
 	pt = buf;
 
-	pt += !settings.showLeadingZero * (buf[0] == '0');
+	// leading zero: drawn normally, only as a shadow ("ghost"), or not at all
+	if (buf[0] == '0' && settings.leadingZeroMode != LEADING_ZERO_SHOW)
+		pt++;
 
 #ifdef PBL_RECT
-	if (opacity == 255)
+	if (settings.leadingZeroMode == LEADING_ZERO_HIDE)
+		print_font(ctx, bounds[HOURS_LAYER], BIG, LEFT, pt, MARGIN, settings.shadow);
+	else
 		print_font(ctx, bounds[HOURS_LAYER], BIG, RIGHT, buf, MARGIN, settings.shadow);
 
-	print_font(ctx, bounds[HOURS_LAYER], BIG, LEFT, pt, MARGIN, opacity);
-
-	if (opacity == 255)
-		return;
-
-	len = strlen(pt);
-	rect.origin.x = bounds[HOURS_LAYER].size.w - len*8 -2;
-	rect.origin.y = 0;
-	rect.size.w = len*8 +2;
-	rect.size.h = 10;
-	graphics_context_set_fill_color(ctx, config_bg);
-	graphics_fill_rect(ctx, rect, 0, GCornerNone);
-	print_font(ctx, bounds[HOURS_LAYER], SMALL, LEFT, pt, 2, 255);
+	print_font(ctx, bounds[HOURS_LAYER], BIG, LEFT, pt, MARGIN, 255);
+	(void)rect; (void)len;
 #else
 	print_font(ctx, bounds[HOURS_LAYER], BIG, HORIZONTAL, buf, 5, settings.shadow);
 
@@ -763,7 +767,6 @@ brutal_clock_update_settings()
 {
   config_bg = settings.timeBgColor;
   config_fg = settings.timeColor;
-  opacity = 255;
 
   update_big_digit_size(s_hours_scale_x, s_hours_scale_y); // Update s_bigh and s_bigw
   brutal_clock_calculate_bounds(); // Calculate and set bounds array
